@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบเช็คชื่อหน่วยเลือกตั้ง (Hybrid)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js"></script>
+
+    <style>
+        body { font-family: 'Noto Sans Thai', sans-serif; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
+        .modal { transition: opacity 0.2s ease-in-out, visibility 0.2s; opacity: 0; visibility: hidden; }
+        .modal.active { opacity: 1; visibility: visible; }
+    </style>
+</head>
+<body class="bg-gray-50 h-screen flex flex-col overflow-hidden relative">
+
+    <!-- Login Modal -->
+    <div id="login-modal" class="fixed inset-0 bg-gray-900/50 z-50 flex items-center justify-center p-4 modal backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-sm text-center transform transition-all scale-100">
+            <div class="mb-4 flex justify-center">
+                <div class="bg-blue-100 p-3 rounded-full">
+                    <i class="ph-fill ph-lock-key text-blue-600 text-3xl"></i>
+                </div>
+            </div>
+            <h2 class="text-xl font-bold text-gray-800 mb-2">เข้าสู่ระบบผู้ดูแล</h2>
+            <div id="admin-form" class="space-y-3">
+                <input type="password" id="admin-password" placeholder="รหัสผ่าน (Default: 1234)" 
+                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-center text-lg tracking-widest">
+                <button onclick="attemptLogin()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-lg">ยืนยัน</button>
+                <button onclick="closeLoginModal()" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium py-2.5 rounded-lg">ยกเลิก</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Header -->
+    <header class="bg-white shadow-sm z-10 border-b border-gray-200 shrink-0">
+        <div class="max-w-7xl mx-auto px-4 py-3">
+            <div class="flex flex-col md:flex-row justify-between items-center gap-4">
+                <div>
+                    <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
+                        <i class="ph-fill ph-check-circle text-blue-600 text-2xl"></i>
+                        ระบบเช็คหน่วยเลือกตั้ง
+                        <span id="connection-status" class="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full flex items-center gap-1 font-normal border border-gray-200">
+                            <i class="ph-bold ph-circle-notch animate-spin"></i> Loading...
+                        </span>
+                    </h1>
+                    <div class="flex items-center gap-2 mt-1">
+                        <p class="text-gray-500 text-xs" id="global-stats">ภาพรวม: 0 / 80 (0%)</p>
+                        <span class="text-gray-300">|</span>
+                        <p class="text-xs font-medium bg-gray-100 px-2 py-0.5 rounded text-gray-700 border border-gray-200" id="user-role-display">
+                            Viewer (ดูเท่านั้น)
+                        </p>
+                    </div>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="exportCSV()" class="flex items-center gap-2 px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-medium shadow-sm">
+                        <i class="ph-bold ph-download-simple"></i> Excel
+                    </button>
+                    <button id="btn-reset" onclick="showResetModal()" class="hidden flex items-center gap-2 px-3 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-lg text-sm font-medium">
+                        <i class="ph-bold ph-trash"></i> รีเซ็ต
+                    </button>
+                    <button id="btn-auth" onclick="toggleAuth()" class="flex items-center gap-2 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-sm font-medium border border-blue-100">
+                        <i class="ph-bold ph-lock-key"></i> Login Admin
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-7xl mx-auto w-full p-2 md:p-4 grid grid-cols-1 md:grid-cols-2 gap-4 overflow-hidden">
+        <section class="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col h-full overflow-hidden">
+            <div class="bg-blue-50 px-4 py-3 border-b border-blue-100 flex justify-between items-center shrink-0">
+                <h2 class="text-lg font-bold text-blue-800 flex items-center gap-2"><i class="ph-fill ph-map-pin"></i> แขวงสามเสนใน</h2>
+                <div class="text-right"><span id="samsen-completed" class="text-xl font-bold text-blue-600">0</span>/38</div>
+            </div>
+            <div class="p-4 overflow-y-auto flex-1 custom-scrollbar">
+                <div id="samsen-grid" class="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-6 gap-2"></div>
+            </div>
+        </section>
+
+        <section class="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col h-full overflow-hidden">
+            <div class="bg-indigo-50 px-4 py-3 border-b border-indigo-100 flex justify-between items-center shrink-0">
+                <h2 class="text-lg font-bold text-indigo-800 flex items-center gap-2"><i class="ph-fill ph-map-pin"></i> แขวงพญาไท</h2>
+                <div class="text-right"><span id="phayathai-completed" class="text-xl font-bold text-indigo-600">0</span>/42</div>
+            </div>
+            <div class="p-4 overflow-y-auto flex-1 custom-scrollbar">
+                <div id="phayathai-grid" class="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-6 gap-2"></div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Reset Modal -->
+    <div id="reset-modal" class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4 backdrop-blur-sm">
+        <div class="bg-white rounded-xl shadow-xl p-6 w-full max-w-sm">
+            <h3 class="text-lg font-bold text-gray-900 mb-2 flex items-center gap-2">ยืนยันการล้างข้อมูล?</h3>
+            <p class="text-gray-600 mb-6 text-sm">ข้อมูลทั้งหมดจะถูกลบและรีเซ็ตเป็น 0</p>
+            <div class="flex justify-end gap-3">
+                <button onclick="document.getElementById('reset-modal').classList.add('hidden')" class="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm">ยกเลิก</button>
+                <button onclick="confirmReset()" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm shadow-sm">ล้างข้อมูล</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, setDoc, onSnapshot, writeBatch, getDocs, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Config ---
+        const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxKcziZfgSNbx_NCMeVg6LdLK75_g-tFobyzdT_PMpsV9WitCirik64trydwHuOjzod/exec';
+
+        // --- State ---
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let userRole = 'viewer';
+        let unitsData = {};
+        let isOnlineMode = false;
+        let appId = 'default-app';
+
+        // --- Initialization ---
+        async function initSystem() {
+            try {
+                // Try to initialize Firebase
+                if (typeof __firebase_config !== 'undefined') {
+                    const firebaseConfig = JSON.parse(__firebase_config);
+                    const app = initializeApp(firebaseConfig);
+                    auth = getAuth(app);
+                    db = getFirestore(app);
+                    appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app';
+                    
+                    // Auth Flow
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                    
+                    // If we get here, Firebase is ready
+                    setupRealtimeListener();
+                } else {
+                    throw new Error("No config");
+                }
+            } catch (e) {
+                console.warn("Falling back to Offline Mode:", e);
+                activateOfflineMode();
+            }
+        }
+
+        function setupRealtimeListener() {
+            onAuthStateChanged(auth, (user) => {
+                if (user) {
+                    currentUser = user;
+                    isOnlineMode = true;
+                    updateConnectionStatus('online');
+                    
+                    const unitsRef = collection(db, 'artifacts', appId, 'public', 'data', 'units');
+                    onSnapshot(unitsRef, (snapshot) => {
+                        unitsData = {};
+                        snapshot.forEach((doc) => unitsData[doc.id] = doc.data());
+                        renderAll();
+                    }, (error) => {
+                        console.error("Snapshot error:", error);
+                        updateConnectionStatus('error');
+                    });
+                } else {
+                    updateConnectionStatus('error');
+                }
+            });
+        }
+
+        function activateOfflineMode() {
+            isOnlineMode = false;
+            updateConnectionStatus('offline');
+            // Load from LocalStorage
+            const saved = localStorage.getItem('election_offline_data');
+            if (saved) unitsData = JSON.parse(saved);
+            renderAll();
+        }
+
+        function updateConnectionStatus(status) {
+            const el = document.getElementById('connection-status');
+            if (status === 'online') {
+                el.innerHTML = '<i class="ph-bold ph-wifi-high"></i> Online (Real-time)';
+                el.className = "text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full flex items-center gap-1 font-normal border border-green-200";
+            } else if (status === 'offline') {
+                el.innerHTML = '<i class="ph-bold ph-hard-drives"></i> Offline (ในเครื่อง)';
+                el.className = "text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full flex items-center gap-1 font-normal border border-orange-200";
+            } else {
+                el.innerHTML = '<i class="ph-bold ph-wifi-slash"></i> Disconnected';
+                el.className = "text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full flex items-center gap-1 font-normal border border-red-200";
+            }
+        }
+
+        // --- Interaction ---
+        window.handleUnitClick = async (districtKey, id) => {
+            if (userRole !== 'admin') return;
+
+            const docId = `${districtKey}-${id}`;
+            const currentData = unitsData[docId] || {};
+            if (currentData.status === 'completed') return;
+
+            const currentTime = new Date().toLocaleTimeString('th-TH', { hour12: false });
+            
+            // Update Local Data (Optimistic)
+            unitsData[docId] = {
+                id: id, district: districtKey, status: 'completed', timestamp: currentTime
+            };
+            renderAll();
+
+            if (isOnlineMode && db && currentUser) {
+                // Firebase Write
+                try {
+                    const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'units', docId);
+                    await setDoc(docRef, unitsData[docId]);
+                } catch (e) { console.error("Firebase write failed", e); }
+                
+                // Google Sheet Logging
+                const districtName = districtKey === 'samsen' ? 'สามเสนใน' : 'พญาไท';
+                fetch(SCRIPT_URL, {
+                    method: 'POST', mode: 'no-cors',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ district: districtName, id: id, status: 'completed', timestamp: currentTime })
+                }).catch(e => console.error("Sheet error", e));
+
+            } else {
+                // Offline Save
+                localStorage.setItem('election_offline_data', JSON.stringify(unitsData));
+            }
+        };
+
+        window.confirmReset = async () => {
+            if (userRole !== 'admin') return;
+            document.getElementById('reset-modal').classList.add('hidden');
+            
+            unitsData = {};
+            renderAll();
+
+            if (isOnlineMode && db) {
+                try {
+                    const unitsRef = collection(db, 'artifacts', appId, 'public', 'data', 'units');
+                    const snapshot = await getDocs(unitsRef);
+                    const batch = writeBatch(db);
+                    snapshot.docs.forEach((doc) => batch.delete(doc.ref));
+                    await batch.commit();
+                } catch (e) { alert("Reset Error: " + e.message); }
+            } else {
+                localStorage.removeItem('election_offline_data');
+            }
+        };
+
+        // --- Rendering ---
+        function renderAll() {
+            const samsenArray = Array.from({ length: 38 }, (_, i) => {
+                const id = i + 1; const key = `samsen-${id}`;
+                return unitsData[key] || { id, status: 'pending', timestamp: null };
+            });
+            const phayaThaiArray = Array.from({ length: 42 }, (_, i) => {
+                const id = i + 1; const key = `phayathai-${id}`;
+                return unitsData[key] || { id, status: 'pending', timestamp: null };
+            });
+
+            renderGrid('samsen-grid', samsenArray, 'samsen');
+            renderGrid('phayathai-grid', phayaThaiArray, 'phayathai');
+            updateStats(samsenArray, phayaThaiArray);
+        }
+
+        function renderGrid(elementId, units, districtKey) {
+            const container = document.getElementById(elementId);
+            container.innerHTML = '';
+            const isAdmin = userRole === 'admin';
+
+            units.forEach(unit => {
+                const isCompleted = unit.status === 'completed';
+                const btn = document.createElement('button');
+                
+                let classes = "aspect-square relative flex flex-col items-center justify-center rounded-lg shadow-sm transition-all duration-200 border-2 w-full ";
+                if (isAdmin && !isCompleted) classes += "cursor-pointer transform hover:scale-105 active:scale-95 ";
+                else classes += "cursor-default ";
+                
+                if (isCompleted) classes += "bg-green-500 border-green-600 text-white shadow-green-200";
+                else {
+                    classes += "bg-red-500 border-red-600 text-white shadow-red-200";
+                    if (isAdmin) classes += " hover:bg-red-600";
+                }
+                
+                btn.className = classes;
+                if (isAdmin) btn.onclick = () => handleUnitClick(districtKey, unit.id);
+
+                let content = `<span class="text-xs opacity-80 mb-1">หน่วยที่</span><span class="text-2xl font-bold leading-none">${unit.id}</span>`;
+                if (isCompleted) {
+                    content += `<div class="absolute bottom-2 flex flex-col items-center gap-0.5 w-full px-1"><div class="flex items-center justify-center gap-1 bg-white/20 px-2 py-0.5 rounded-full backdrop-blur-sm w-fit max-w-full"><i class="ph-bold ph-clock text-[10px]"></i><span class="text-[10px] font-medium whitespace-nowrap">${unit.timestamp}</span></div></div><div class="absolute top-2 right-2 opacity-30"><i class="ph-fill ph-check-circle text-lg"></i></div>`;
+                } else {
+                    content += `<div class="absolute bottom-2 opacity-50"><span class="text-[10px]">รอตรวจสอบ</span></div><div class="absolute top-2 right-2 opacity-30"><i class="ph-fill ph-x-circle text-lg"></i></div>`;
+                }
+                btn.innerHTML = content;
+                container.appendChild(btn);
+            });
+        }
+
+        function updateStats(samsenUnits, phayaThaiUnits) {
+            const totalC = samsenUnits.filter(u=>u.status==='completed').length + phayaThaiUnits.filter(u=>u.status==='completed').length;
+            const total = 80;
+            const pct = Math.round((totalC/total)*100);
+            document.getElementById('samsen-completed').textContent = samsenUnits.filter(u=>u.status==='completed').length;
+            document.getElementById('phayathai-completed').textContent = phayaThaiUnits.filter(u=>u.status==='completed').length;
+            document.getElementById('global-stats').textContent = `ภาพรวม: ${totalC} / ${total} (${pct}%)`;
+        }
+
+        // --- Export ---
+        window.exportCSV = () => {
+            // Re-construct data arrays to ensure we export what is seen
+            const samsenArray = Array.from({ length: 38 }, (_, i) => unitsData[`samsen-${i+1}`] || { id: i+1, status: 'pending' });
+            const phayaThaiArray = Array.from({ length: 42 }, (_, i) => unitsData[`phayathai-${i+1}`] || { id: i+1, status: 'pending' });
+            
+            let csv = "แขวง,หน่วยที่,สถานะ,เวลาที่คลิก\n";
+            const add = (arr, d) => arr.forEach(u => csv += `${d},${u.id},${u.status==='completed'?'เรียบร้อย':'ยังไม่ตรวจสอบ'},${u.timestamp||'-'}\n`);
+            add(samsenArray, 'สามเสนใน'); add(phayaThaiArray, 'พญาไท');
+            
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(new Blob(["\uFEFF"+csv], {type: 'text/csv;charset=utf-8;'}));
+            link.download = `รายงาน_${new Date().toLocaleDateString('th-TH').replace(/\//g,'-')}.csv`;
+            document.body.appendChild(link); link.click(); document.body.removeChild(link);
+        };
+
+        // --- Auth UI ---
+        window.toggleAuth = () => {
+            if (userRole === 'admin') {
+                if(confirm('ต้องการออกจากระบบ?')) {
+                    userRole = 'viewer';
+                    updateUIForRole();
+                }
+            } else {
+                document.getElementById('login-modal').classList.add('active');
+                setTimeout(() => document.getElementById('admin-password').focus(), 100);
+            }
+        };
+        window.closeLoginModal = () => document.getElementById('login-modal').classList.remove('active');
+        window.showResetModal = () => document.getElementById('reset-modal').classList.remove('hidden');
+        
+        window.attemptLogin = () => {
+            if (document.getElementById('admin-password').value === '1234') {
+                userRole = 'admin';
+                closeLoginModal();
+                updateUIForRole();
+            } else {
+                alert('รหัสผ่านผิด');
+            }
+        };
+
+        function updateUIForRole() {
+            const roleEl = document.getElementById('user-role-display');
+            const resetBtn = document.getElementById('btn-reset');
+            const authBtn = document.getElementById('btn-auth');
+            
+            if (userRole === 'admin') {
+                roleEl.innerHTML = 'Admin (แก้ไขได้)';
+                roleEl.className = "text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded border border-blue-200 font-bold";
+                resetBtn.classList.remove('hidden');
+                authBtn.innerHTML = '<i class="ph-bold ph-sign-out"></i> Logout';
+                authBtn.className = "flex items-center gap-2 px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 rounded-lg text-sm font-medium border border-red-100";
+            } else {
+                roleEl.innerHTML = 'Viewer (ดูเท่านั้น)';
+                roleEl.className = "text-xs bg-gray-100 text-gray-700 px-2 py-0.5 rounded border border-gray-200";
+                resetBtn.classList.add('hidden');
+                authBtn.innerHTML = '<i class="ph-bold ph-lock-key"></i> Login Admin';
+                authBtn.className = "flex items-center gap-2 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-sm font-medium border border-blue-100";
+            }
+            renderAll();
+        }
+
+        // Start
+        initSystem();
+    </script>
+</body>
+</html>
